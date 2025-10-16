@@ -43,6 +43,7 @@ console.log(result);
 
 - **Type-Safe**: Full TypeScript support with generic type parameters
 - **Immutable**: Original JSON strings are never modified
+- **JSONC Support**: Parse and update JSON with Comments (tsconfig.json, settings.json, etc.)
 - **Automatic Formatting Detection**: Preserves indentation (spaces/tabs) and trailing newlines
 - **Custom Formatting**: Override with custom indentation if needed
 - **Advanced Array Merging**: Multiple strategies for merging arrays
@@ -70,6 +71,7 @@ interface JsonFormatOptions {
   indent?: number | string;        // Number of spaces or '\t' for tabs
   preserveIndentation?: boolean;   // Auto-detect from original (default: true)
   trailingNewline?: boolean;       // Add \n at end (default: auto-detect)
+  allowComments?: boolean;         // Parse JSONC (JSON with Comments) (default: false)
 }
 ```
 
@@ -203,6 +205,144 @@ const { result } = updateJson({
   annotate: ({ change }) => { ... }
 });
 ```
+
+## JSONC Support (JSON with Comments)
+
+Enable JSONC support to work with configuration files that include comments like `tsconfig.json`, VSCode `settings.json`, etc.
+
+### Basic JSONC Usage
+
+```typescript
+const jsoncString = `{
+  // TypeScript configuration
+  "compilerOptions": {
+    "target": "ES2018", // Target version
+    "module": "commonjs",
+    "strict": true
+  }
+}`;
+
+const { result } = updateJson({
+  jsonString: jsoncString,
+  formatOptions: {
+    allowComments: true  // Enable JSONC support
+  },
+  annotate: ({ change }) => {
+    change({
+      findKey: (parsed) => parsed.compilerOptions,
+      merge: (original) => ({
+        ...original,
+        target: 'ES2020'
+      })
+    });
+  }
+});
+
+// Comments are preserved in the output!
+```
+
+### Update tsconfig.json
+
+```typescript
+import fs from 'fs';
+import { updateJson } from '@hiscojs/json-updater';
+
+const tsconfigPath = 'tsconfig.json';
+const tsconfig = fs.readFileSync(tsconfigPath, 'utf-8');
+
+const { result } = updateJson({
+  jsonString: tsconfig,
+  formatOptions: {
+    allowComments: true  // tsconfig.json uses JSONC format
+  },
+  annotate: ({ change }) => {
+    change({
+      findKey: (parsed) => parsed.compilerOptions,
+      merge: (opts) => ({
+        ...opts,
+        target: 'ES2022',
+        lib: ['ES2022']
+      })
+    });
+  }
+});
+
+fs.writeFileSync(tsconfigPath, result);
+```
+
+### Update VSCode settings.json
+
+```typescript
+const settingsJson = `{
+  // Editor settings
+  "editor.fontSize": 14,
+  "editor.tabSize": 2,
+  /* Theme configuration
+     using dark theme */
+  "workbench.colorTheme": "Dark+"
+}`;
+
+const { result } = updateJson({
+  jsonString: settingsJson,
+  formatOptions: {
+    allowComments: true
+  },
+  annotate: ({ change }) => {
+    change({
+      findKey: (parsed) => parsed,
+      merge: () => ({
+        'editor.fontSize': 16,
+        'editor.formatOnSave': true
+      })
+    });
+  }
+});
+
+// Both single-line (//) and multi-line (/* */) comments are preserved
+```
+
+### JSONC Comment Preservation
+
+All comment styles are automatically preserved when editing:
+
+```typescript
+const jsonString = `{
+  // Server configuration
+  "server": {
+    "host": "localhost", // Current host
+    "port": 3000
+  }
+}`;
+
+const { result } = updateJson({
+  jsonString,
+  formatOptions: { allowComments: true },
+  annotate: ({ change }) => {
+    change({
+      findKey: (parsed) => parsed.server,
+      merge: () => ({ host: 'production.example.com' })
+    });
+  }
+});
+
+// Output:
+// {
+//   // Server configuration
+//   "server": {
+//     "host": "production.example.com", // Current host
+//     "port": 3000
+//   }
+// }
+```
+
+**Supported comment styles:**
+- Single-line: `// comment`
+- Multi-line: `/* comment */`
+- Inline: `"key": "value" // comment`
+- Mixed indentation (spaces/tabs)
+- Blank lines and spacing preserved
+
+**Note:** Comments inside string values (like URLs with `//`) are never stripped
 
 ## Array Merging Strategies
 

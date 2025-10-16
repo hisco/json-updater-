@@ -1,7 +1,7 @@
 {
   "name": "@hiscojs/json-updater",
-  "version": "1.0.0",
-  "description": "Type-safe, immutable JSON updates with automatic formatting detection and advanced array merging strategies",
+  "version": "1.1.0",
+  "description": "Type-safe, immutable JSON/JSONC updates with automatic formatting detection, comment preservation, and advanced array merging strategies",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "publishConfig": {
@@ -14,6 +14,8 @@
   },
   "keywords": [
     "json",
+    "jsonc",
+    "json-with-comments",
     "update",
     "merge",
     "immutable",
@@ -22,7 +24,10 @@
     "proxy",
     "formatting-preservation",
     "package-json",
-    "config-management"
+    "tsconfig",
+    "settings",
+    "config-management",
+    "comment-preservation"
   ],
   "author": "",
   "license": "MIT",

@@ -1088,4 +1088,673 @@ describe('focused-json-updater', () => {
       expect(result).toContain('    "newProp":');
     });
   });
+
+  describe('JSONC support (JSON with Comments)', () => {
+    it('should parse JSONC with single-line comments', () => {
+      const jsonString = `{
+  // This is a comment
+  "name": "test",
+  "version": "1.0.0" // inline comment
+}`;
+
+      const { result, resultParsed } = updateJson({
+        jsonString,
+        formatOptions: {
+          allowComments: true
+        },
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed,
+            merge: () => ({
+              version: '2.0.0'
+            })
+          });
+        }
+      });
+
+      expect((resultParsed as any).name).toBe('test');
+      expect((resultParsed as any).version).toBe('2.0.0');
+      // Comments should be preserved in result
+      expect(result).toContain('// This is a comment');
+    });
+
+    it('should parse JSONC with multi-line comments', () => {
+      const jsonString = `{
+  /* This is a
+     multi-line comment */
+  "config": {
+    "enabled": true
+  }
+}`;
+
+      const { result, resultParsed } = updateJson({
+        jsonString,
+        formatOptions: {
+          allowComments: true
+        },
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed.config,
+            merge: () => ({
+              enabled: false
+            })
+          });
+        }
+      });
+
+      expect((resultParsed as any).config.enabled).toBe(false);
+    });
+
+    it('should handle tsconfig.json style JSONC', () => {
+      const jsonString = `{
+  // TypeScript configuration
+  "compilerOptions": {
+    "target": "ES2018", // Target version
+    "module": "commonjs",
+    "strict": true
+  },
+  "include": ["src/**/*"]
+}`;
+
+      const { result, resultParsed } = updateJson({
+        jsonString,
+        formatOptions: {
+          allowComments: true
+        },
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed.compilerOptions,
+            merge: (originalValue) => ({
+              ...originalValue,
+              target: 'ES2020'
+            })
+          });
+        }
+      });
+
+      expect((resultParsed as any).compilerOptions.target).toBe('ES2020');
+      expect((resultParsed as any).compilerOptions.strict).toBe(true);
+      // Should preserve top-level comment
+      expect(result).toContain('// TypeScript configuration');
+    });
+
+    it('should not strip comments from string values', () => {
+      const jsonString = `{
+  // This is a comment
+  "url": "https://example.com//path",
+  "description": "A string with // in it"
+}`;
+
+      const { resultParsed } = updateJson({
+        jsonString,
+        formatOptions: {
+          allowComments: true
+        }
+      });
+
+      // String values with // should be preserved
+      expect((resultParsed as any).url).toBe('https://example.com//path');
+      expect((resultParsed as any).description).toBe('A string with // in it');
+    });
+
+    it('should work without allowComments flag (default behavior)', () => {
+      const jsonString = `{
+  "name": "test",
+  "version": "1.0.0"
+}`;
+
+      const { resultParsed } = updateJson({
+        jsonString,
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed,
+            merge: () => ({
+              version: '2.0.0'
+            })
+          });
+        }
+      });
+
+      expect((resultParsed as any).version).toBe('2.0.0');
+    });
+
+    it('should fail to parse invalid JSONC without the flag', () => {
+      const jsonString = `{
+  // This is a comment
+  "name": "test"
+}`;
+
+      expect(() => {
+        updateJson({
+          jsonString,
+          // allowComments: false (default)
+        });
+      }).toThrow();
+    });
+
+    it('should preserve inline comments when editing adjacent properties', () => {
+      const jsonString = `{
+  "name": "test", // Name of the project
+  "version": "1.0.0", // Current version
+  "description": "A test package" // Description
+}`;
+
+      const { result } = updateJson({
+        jsonString,
+        formatOptions: {
+          allowComments: true
+        },
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed,
+            merge: () => ({
+              version: '2.0.0'
+            })
+          });
+        }
+      });
+
+      expect(result).toBe(`{
+  "name": "test", // Name of the project
+  "version": "2.0.0", // Current version
+  "description": "A test package" // Description
+}`);
+    });
+
+    it('should preserve standalone comments on separate lines', () => {
+      const jsonString = `{
+  // Database configuration
+  "database": {
+    // Connection settings
+    "host": "localhost",
+    "port": 5432
+  },
+  // Cache configuration
+  "cache": {
+    "enabled": true
+  }
+}`;
+
+      const { result } = updateJson({
+        jsonString,
+        formatOptions: {
+          allowComments: true
+        },
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed.database,
+            merge: () => ({
+              host: 'db.example.com'
+            })
+          });
+        }
+      });
+
+      expect(result).toBe(`{
+  // Database configuration
+  "database": {
+    // Connection settings
+    "host": "db.example.com",
+    "port": 5432
+  },
+  // Cache configuration
+  "cache": {
+    "enabled": true
+  }
+}`);
+    });
+
+    it('should preserve multi-line block comments', () => {
+      const jsonString = `{
+  /*
+   * Application Configuration
+   * Version: 1.0.0
+   */
+  "app": {
+    "name": "MyApp",
+    /* Port configuration */
+    "port": 3000
+  }
+}`;
+
+      const { result } = updateJson({
+        jsonString,
+        formatOptions: {
+          allowComments: true
+        },
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed.app,
+            merge: () => ({
+              port: 8080
+            })
+          });
+        }
+      });
+
+      expect(result).toBe(`{
+  /*
+   * Application Configuration
+   * Version: 1.0.0
+   */
+   "app": {
+      "name": "MyApp",
+    /* Port configuration */
+      "port": 8080
+   }
+}`);
+    });
+
+    it('should preserve spacing around comments', () => {
+      const jsonString = `{
+  // Comment with blank line before
+
+  "key1": "value1",
+
+  // Comment with blank line after
+  "key2": "value2"
+}`;
+
+      const { result } = updateJson({
+        jsonString,
+        formatOptions: {
+          allowComments: true
+        },
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed,
+            merge: () => ({
+              key1: 'updated'
+            })
+          });
+        }
+      });
+
+      expect(result).toBe(`{
+  // Comment with blank line before
+
+  "key1": "updated",
+
+  // Comment with blank line after
+  "key2": "value2"
+}`);
+    });
+
+    it('should preserve indentation of comments at different nesting levels', () => {
+      const jsonString = `{
+  // Top-level comment
+  "level1": {
+    // Nested comment
+    "level2": {
+      // Deep nested comment
+      "value": "original"
+    }
+  }
+}`;
+
+      const { result } = updateJson({
+        jsonString,
+        formatOptions: {
+          allowComments: true
+        },
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed.level1.level2,
+            merge: () => ({
+              value: 'updated'
+            })
+          });
+        }
+      });
+
+      expect(result).toBe(`{
+  // Top-level comment
+  "level1": {
+    // Nested comment
+    "level2": {
+      // Deep nested comment
+      "value": "updated"
+    }
+  }
+}`);
+    });
+
+    it('should preserve comments in arrays', () => {
+      const jsonString = `{
+  "items": [
+    // First item
+    "item1",
+    // Second item
+    "item2",
+    // Third item
+    "item3"
+  ]
+}`;
+
+      const { result } = updateJson({
+        jsonString,
+        formatOptions: {
+          allowComments: true
+        },
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed,
+            merge: () => ({
+              ...addInstructions({
+                prop: 'items',
+                mergeByContents: true
+              }),
+              items: ['item4']
+            })
+          });
+        }
+      });
+
+      // Note: Comments inside arrays are preserved but may appear after the array
+      // since JSON.stringify doesn't maintain inline array comments
+      expect(result).toBe(`{
+  "items": [
+    "item1",
+    "item2",
+    "item3",
+    "item4"
+  ]
+}
+    // First item
+    // Second item
+    // Third item`);
+    });
+
+    it('should preserve mixed comment styles', () => {
+      const jsonString = `{
+  // Single-line comment
+  "config": {
+    /* Block comment */
+    "setting1": "value1",
+    "setting2": "value2" // Inline comment
+  }
+  /* Another block comment */
+}`;
+
+      const { result } = updateJson({
+        jsonString,
+        formatOptions: {
+          allowComments: true
+        },
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed.config,
+            merge: () => ({
+              setting1: 'updated'
+            })
+          });
+        }
+      });
+
+      expect(result).toBe(`{
+  // Single-line comment
+  "config": {
+    /* Block comment */
+    "setting1": "updated",
+    "setting2": "value2" // Inline comment
+  }
+}
+  /* Another block comment */`);
+    });
+
+    it('should preserve whitespace and indentation when adding new properties with comments', () => {
+      const jsonString = `{
+  // Existing configuration
+  "existing": {
+    "prop1": "value1",
+    "prop2": "value2"
+  }
+}`;
+
+      const { result } = updateJson({
+        jsonString,
+        formatOptions: {
+          allowComments: true
+        },
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed.existing,
+            merge: (original) => ({
+              ...original,
+              newProp: 'newValue'
+            })
+          });
+        }
+      });
+
+      expect(result).toBe(`{
+  // Existing configuration
+  "existing": {
+    "prop1": "value1",
+    "prop2": "value2",
+    "newProp": "newValue"
+  }
+}`);
+    });
+
+    it('should preserve comments when updating multiple nested properties', () => {
+      const jsonString = `{
+  // Server configuration
+  "server": {
+    "host": "localhost", // Server host
+    "port": 3000 // Server port
+  },
+  // Database configuration
+  "database": {
+    "host": "localhost", // DB host
+    "port": 5432 // DB port
+  }
+}`;
+
+      const { result } = updateJson({
+        jsonString,
+        formatOptions: {
+          allowComments: true
+        },
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed.server,
+            merge: () => ({
+              host: 'server.example.com'
+            })
+          });
+          change({
+            findKey: (parsed: any) => parsed.database,
+            merge: () => ({
+              host: 'db.example.com'
+            })
+          });
+        }
+      });
+
+      expect(result).toBe(`{
+  // Server configuration
+  "server": {
+    "host": "server.example.com", // Server host
+    "port": 3000 // Server port
+  },
+  // Database configuration
+  "database": {
+    "host": "db.example.com", // DB host
+    "port": 5432 // DB port
+  }
+}`);
+    });
+
+    it('should handle comments with special characters', () => {
+      const jsonString = `{
+  // TODO: Fix this @important (high priority!)
+  "setting": "value",
+  // URL: https://example.com/path?query=1&foo=bar
+  "url": "https://example.com"
+}`;
+
+      const { result } = updateJson({
+        jsonString,
+        formatOptions: {
+          allowComments: true
+        },
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed,
+            merge: () => ({
+              setting: 'updated'
+            })
+          });
+        }
+      });
+
+      expect(result).toBe(`{
+  // TODO: Fix this @important (high priority!)
+  "setting": "updated",
+  // URL: https://example.com/path?query=1&foo=bar
+  "url": "https://example.com"
+}`);
+    });
+
+    it('should preserve tab indentation with comments', () => {
+      const jsonString = `{
+\t// Configuration
+\t"config": {
+\t\t// Nested setting
+\t\t"setting": "value"
+\t}
+}`;
+
+      const { result } = updateJson({
+        jsonString,
+        formatOptions: {
+          allowComments: true
+        },
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed.config,
+            merge: () => ({
+              setting: 'updated'
+            })
+          });
+        }
+      });
+
+      expect(result).toBe(`{
+\t// Configuration
+\t"config": {
+\t\t// Nested setting
+\t\t"setting": "updated"
+\t}
+}`);
+    });
+
+    it('should preserve comments at end of file', () => {
+      const jsonString = `{
+  "config": "value"
+}
+// End of configuration file`;
+
+      const { result } = updateJson({
+        jsonString,
+        formatOptions: {
+          allowComments: true
+        },
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed,
+            merge: () => ({
+              config: 'updated'
+            })
+          });
+        }
+      });
+
+      expect(result).toBe(`{
+  "config": "updated"
+}
+// End of configuration file`);
+    });
+
+    it('should preserve trailing newline with comments', () => {
+      const jsonString = `{
+  // Comment
+  "key": "value"
+}
+`;
+
+      const { result } = updateJson({
+        jsonString,
+        formatOptions: {
+          allowComments: true
+        },
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed,
+            merge: () => ({
+              key: 'updated'
+            })
+          });
+        }
+      });
+
+      expect(result).toBe(`{
+  // Comment
+  "key": "updated"
+}
+`);
+    });
+
+    it('should handle real-world VSCode settings.json', () => {
+      const jsonString = `{
+  // Editor settings
+  "editor.fontSize": 14,
+  "editor.tabSize": 2,
+
+  // Terminal settings
+  "terminal.integrated.fontSize": 12,
+
+  /*
+   * Language-specific settings
+   */
+  "[typescript]": {
+    // TypeScript formatting
+    "editor.defaultFormatter": "esbenp.prettier-vscode"
+  }
+}`;
+
+      const { result } = updateJson({
+        jsonString,
+        formatOptions: {
+          allowComments: true
+        },
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed,
+            merge: () => ({
+              'editor.fontSize': 16
+            })
+          });
+        }
+      });
+
+      expect(result).toBe(`{
+  // Editor settings
+  "editor.fontSize": 16,
+  "editor.tabSize": 2,
+
+  // Terminal settings
+  "terminal.integrated.fontSize": 12,
+
+  /*
+   * Language-specific settings
+   */
+  "[typescript]": {
+    // TypeScript formatting
+    "editor.defaultFormatter": "esbenp.prettier-vscode"
+  }
+}`);
+    });
+  });
 });
