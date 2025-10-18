@@ -1089,6 +1089,558 @@ describe('focused-json-updater', () => {
     });
   });
 
+  describe('indentation detection and preservation', () => {
+    // Note: The library currently doesn't preserve single-line compact format
+    // When given single-line JSON, it defaults to formatted output with 2-space indentation
+    it('should format single-line JSON with default indentation when adding keys', () => {
+      const jsonString = `{"key":"1"}`;
+
+      const { result, resultParsed } = updateJson({
+        jsonString,
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed,
+            merge: () => ({
+              key2: { child: 1 }
+            })
+          });
+        }
+      });
+
+      // Library defaults to 2-space indentation for single-line JSON
+      expect(result).toBe(`{
+  "key": "1",
+  "key2": {
+    "child": 1
+  }
+}`);
+      expect((resultParsed as any).key).toBe("1");
+      expect((resultParsed as any).key2.child).toBe(1);
+    });
+
+    it('should format single-line JSONC with default indentation when adding keys', () => {
+      const jsonString = `{"key":"1"}`;
+
+      const { result, resultParsed } = updateJson({
+        jsonString,
+        formatOptions: {
+          allowComments: true
+        },
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed,
+            merge: () => ({
+              key2: { child: 1 }
+            })
+          });
+        }
+      });
+
+      // Library defaults to 2-space indentation for single-line JSON
+      expect(result).toBe(`{
+  "key": "1",
+  "key2": {
+    "child": 1
+  }
+}`);
+      expect((resultParsed as any).key).toBe("1");
+      expect((resultParsed as any).key2.child).toBe(1);
+    });
+
+    it('should preserve multi-line format with proper indentation when adding keys to formatted JSON', () => {
+      const jsonString = `{
+  "key": "1",
+  "other": 2
+}`;
+
+      const { result } = updateJson({
+        jsonString,
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed,
+            merge: () => ({
+              key2: { child: 1 }
+            })
+          });
+        }
+      });
+
+      expect(result).toBe(`{
+  "key": "1",
+  "other": 2,
+  "key2": {
+    "child": 1
+  }
+}`);
+    });
+
+    it('should preserve multi-line format with proper indentation when adding keys to formatted JSONC', () => {
+      const jsonString = `{
+  "key": "1",
+  "other": 2
+}`;
+
+      const { result } = updateJson({
+        jsonString,
+        formatOptions: {
+          allowComments: true
+        },
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed,
+            merge: () => ({
+              key2: { child: 1 }
+            })
+          });
+        }
+      });
+
+      expect(result).toBe(`{
+  "key": "1",
+  "other": 2,
+  "key2": {
+    "child": 1
+  }
+}`);
+    });
+
+    it('should detect and preserve tab indentation when adding keys', () => {
+      const jsonString = `{
+\t"key": "1",
+\t"other": 2
+}`;
+
+      const { result } = updateJson({
+        jsonString,
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed,
+            merge: () => ({
+              key2: { child: 1 }
+            })
+          });
+        }
+      });
+
+      expect(result).toBe(`{
+\t"key": "1",
+\t"other": 2,
+\t"key2": {
+\t\t"child": 1
+\t}
+}`);
+    });
+
+    it('should detect and preserve 4-space indentation when adding keys', () => {
+      const jsonString = `{
+    "key": "1",
+    "other": 2
+}`;
+
+      const { result } = updateJson({
+        jsonString,
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed,
+            merge: () => ({
+              key2: { child: 1 }
+            })
+          });
+        }
+      });
+
+      expect(result).toBe(`{
+    "key": "1",
+    "other": 2,
+    "key2": {
+        "child": 1
+    }
+}`);
+    });
+
+    it('should preserve nested object indentation when adding deeply nested keys', () => {
+      const jsonString = `{
+  "level1": {
+    "level2": {
+      "existing": "value"
+    }
+  }
+}`;
+
+      const { result } = updateJson({
+        jsonString,
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed.level1.level2,
+            merge: () => ({
+              newKey: {
+                nested: "deepValue"
+              }
+            })
+          });
+        }
+      });
+
+      expect(result).toBe(`{
+  "level1": {
+    "level2": {
+      "existing": "value",
+      "newKey": {
+        "nested": "deepValue"
+      }
+    }
+  }
+}`);
+    });
+
+    it('should handle adding complex nested structures with proper indentation', () => {
+      const jsonString = `{
+  "config": {
+    "database": "localhost"
+  }
+}`;
+
+      const { result } = updateJson({
+        jsonString,
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed.config,
+            merge: () => ({
+              server: {
+                host: "example.com",
+                port: 8080,
+                ssl: {
+                  enabled: true,
+                  cert: "/path/to/cert"
+                }
+              }
+            })
+          });
+        }
+      });
+
+      expect(result).toBe(`{
+  "config": {
+    "database": "localhost",
+    "server": {
+      "host": "example.com",
+      "port": 8080,
+      "ssl": {
+        "enabled": true,
+        "cert": "/path/to/cert"
+      }
+    }
+  }
+}`);
+    });
+
+    it('should preserve indentation when adding arrays with objects', () => {
+      const jsonString = `{
+  "items": [
+    {
+      "id": 1,
+      "name": "first"
+    }
+  ]
+}`;
+
+      const { result } = updateJson({
+        jsonString,
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed,
+            merge: () => ({
+              ...addInstructions({
+                prop: 'items',
+                mergeByContents: true
+              }),
+              items: [
+                {
+                  id: 2,
+                  name: "second",
+                  metadata: {
+                    created: "2024-01-01"
+                  }
+                }
+              ]
+            })
+          });
+        }
+      });
+
+      const parsed = JSON.parse(result);
+      expect(parsed.items).toHaveLength(2);
+      expect(parsed.items[1].id).toBe(2);
+      expect(parsed.items[1].metadata.created).toBe("2024-01-01");
+      // Check that indentation is preserved
+      expect(result).toContain('  "items":');
+      expect(result).toContain('      "id":');
+      expect(result).toContain('        "created":');
+    });
+
+    it('should preserve mixed content formatting when root has both single-line and multi-line values', () => {
+      const jsonString = `{
+  "simple": "value",
+  "nested": {
+    "deep": "content"
+  }
+}`;
+
+      const { result } = updateJson({
+        jsonString,
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed,
+            merge: () => ({
+              another: {
+                level: {
+                  data: "test"
+                }
+              }
+            })
+          });
+        }
+      });
+
+      expect(result).toBe(`{
+  "simple": "value",
+  "nested": {
+    "deep": "content"
+  },
+  "another": {
+    "level": {
+      "data": "test"
+    }
+  }
+}`);
+    });
+
+    it('should preserve JSONC with comments and proper indentation', () => {
+      const jsonString = `{
+  // Configuration
+  "key": "1",
+  "other": 2  // inline comment
+}`;
+
+      const { result } = updateJson({
+        jsonString,
+        formatOptions: {
+          allowComments: true
+        },
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed,
+            merge: () => ({
+              key2: {
+                child: 1,
+                nested: {
+                  value: "test"
+                }
+              }
+            })
+          });
+        }
+      });
+
+      expect(result).toBe(`{
+  // Configuration
+  "key": "1",
+  "other": 2,  // inline comment
+  "key2": {
+    "child": 1,
+    "nested": {
+      "value": "test"
+    }
+  }
+}`);
+    });
+
+    it('should handle empty objects with indentation when adding first key', () => {
+      const jsonString = `{
+}`;
+
+      const { result } = updateJson({
+        jsonString,
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed,
+            merge: () => ({
+              firstKey: {
+                nested: "value"
+              }
+            })
+          });
+        }
+      });
+
+      expect(result).toBe(`{
+  "firstKey": {
+    "nested": "value"
+  }
+}`);
+    });
+
+    it('should format nested objects in single-line JSON with default indentation', () => {
+      const jsonString = `{"a":1,"b":{"c":2}}`;
+
+      const { result, resultParsed } = updateJson({
+        jsonString,
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed,
+            merge: () => ({
+              d: { e: 3, f: { g: 4 } }
+            })
+          });
+        }
+      });
+
+      // Library defaults to 2-space indentation for single-line JSON
+      expect(result).toBe(`{
+  "a": 1,
+  "b": {
+    "c": 2
+  },
+  "d": {
+    "e": 3,
+    "f": {
+      "g": 4
+    }
+  }
+}`);
+      expect((resultParsed as any).a).toBe(1);
+      expect((resultParsed as any).d.e).toBe(3);
+    });
+
+    it('should format no-space compact JSON with default indentation', () => {
+      const jsonString = `{"key":"1","other":2}`;
+
+      const { result, resultParsed } = updateJson({
+        jsonString,
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed,
+            merge: () => ({
+              key2: { child: 1 }
+            })
+          });
+        }
+      });
+
+      // Library defaults to 2-space indentation for single-line JSON
+      expect(result).toBe(`{
+  "key": "1",
+  "other": 2,
+  "key2": {
+    "child": 1
+  }
+}`);
+      expect((resultParsed as any).key).toBe("1");
+      expect((resultParsed as any).other).toBe(2);
+      expect((resultParsed as any).key2.child).toBe(1);
+    });
+
+    it('should preserve compact single-line format when using indent: 0 option', () => {
+      const jsonString = `{"key":"1","other":2}`;
+
+      const { result, resultParsed } = updateJson({
+        jsonString,
+        formatOptions: {
+          indent: 0  // Try to force no indentation
+        },
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed,
+            merge: () => ({
+              key2: { child: 1 }
+            })
+          });
+        }
+      });
+
+      // Check if compact format is preserved with indent: 0
+      expect(result).toBe(`{"key":"1","other":2,"key2":{"child":1}}`);
+      expect((resultParsed as any).key).toBe("1");
+      expect((resultParsed as any).other).toBe(2);
+      expect((resultParsed as any).key2.child).toBe(1);
+    });
+
+    it('should handle updating existing key in compact JSON', () => {
+      const jsonString = `{"key":"1","other":2}`;
+
+      const { result, resultParsed } = updateJson({
+        jsonString,
+        formatOptions: {
+          indent: 0  // Force compact format
+        },
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed,
+            merge: () => ({
+              other: 99  // Update existing key
+            })
+          });
+        }
+      });
+
+      expect(result).toBe(`{"key":"1","other":99}`);
+      expect((resultParsed as any).key).toBe("1");
+      expect((resultParsed as any).other).toBe(99);
+    });
+
+    it('should preserve compact format for deeply nested single-line JSON with indent: 0', () => {
+      const jsonString = `{"a":{"b":{"c":1}},"d":2}`;
+
+      const { result, resultParsed } = updateJson({
+        jsonString,
+        formatOptions: {
+          indent: 0
+        },
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed.a.b,
+            merge: () => ({
+              c: 99,
+              e: 3
+            })
+          });
+        }
+      });
+
+      expect(result).toBe(`{"a":{"b":{"c":99,"e":3}},"d":2}`);
+      expect((resultParsed as any).a.b.c).toBe(99);
+      expect((resultParsed as any).a.b.e).toBe(3);
+      expect((resultParsed as any).d).toBe(2);
+    });
+
+    it('should maintain compact arrays in single-line JSON with indent: 0', () => {
+      const jsonString = `{"items":[1,2,3],"name":"test"}`;
+
+      const { result, resultParsed } = updateJson({
+        jsonString,
+        formatOptions: {
+          indent: 0
+        },
+        annotate: ({ change }) => {
+          change({
+            findKey: (parsed: any) => parsed,
+            merge: () => ({
+              ...addInstructions({
+                prop: 'items',
+                mergeByContents: true
+              }),
+              items: [4, 5]
+            })
+          });
+        }
+      });
+
+      expect(result).toBe(`{"items":[1,2,3,4,5],"name":"test"}`);
+      expect((resultParsed as any).items).toEqual([1, 2, 3, 4, 5]);
+      expect((resultParsed as any).name).toBe("test");
+    });
+  });
+
   describe('JSONC support (JSON with Comments)', () => {
     it('should parse JSONC with single-line comments', () => {
       const jsonString = `{
